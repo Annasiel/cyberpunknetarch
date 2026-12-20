@@ -1082,6 +1082,13 @@
     .char-program.cat-hardware { background: #e4e4e7; border-color: #a1a1aa; color: #3f3f46; }
     /* program state: derezzed = faded, rezzed = full with a dot, destroyed = struck through */
     .char-chip { display: inline-flex; align-items: stretch; }
+    .char-hp { gap: 3px; padding-right: 3px; }
+    .char-hp.is-hurt b, .char-hp.is-hurt .hp-input { color: var(--red); }
+    .char-hp .hp-max { font-size: 11px; color: #777777; }
+    button.hp-step { width: 20px; height: 20px; padding: 0; font-size: 13px; line-height: 1; letter-spacing: 0; }
+    .char-hp .hp-input { width: 3.1em; padding: 0 2px; text-align: center; font-size: 13px; font-weight: 900; background: #ffffff; border-bottom: 1.5px solid var(--red); -moz-appearance: textfield; appearance: textfield; }
+    .char-hp .hp-input::-webkit-outer-spin-button, .char-hp .hp-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+    .char-hp.is-pending .hp-input { opacity: 0.6; }
     .char-program.is-derezzed { opacity: 0.55; }
     .char-program.is-rezzed:not(.char-prog-x)::before { content: "\25CF"; margin-right: 4px; font-size: 8px; vertical-align: 1px; }
     .char-program.is-destroyed { opacity: 0.4; text-decoration: line-through; background: #f4f4f5; border-color: #a1a1aa; color: #52525b; }
@@ -1277,6 +1284,9 @@
       html.theme-dark .runner-kind,
       html.theme-dark .cloud-divider { color: #8a8a94; }
       html.theme-dark .char-stat { background: var(--dm-sub); border-color: var(--dm-line); color: var(--dm-ink); }
+      html.theme-dark .char-hp .hp-input { background: var(--dm-field); color: var(--dm-ink); border-bottom-color: var(--dm-red-text); }
+      html.theme-dark .char-hp.is-hurt b, html.theme-dark .char-hp.is-hurt .hp-input { color: var(--dm-red-text); }
+      html.theme-dark .char-hp .hp-max { color: var(--dm-muted); }
       html.theme-dark .char-deck-name { color: var(--dm-muted); }
       html.theme-dark .char-deck.is-active { background: var(--dm-panel); border-color: var(--dm-line); border-left-color: var(--dm-red); }
       html.theme-dark .char-spare { background: var(--dm-sub); border-color: var(--dm-line); }
@@ -4855,7 +4865,7 @@
       const stats = `
         <div class="char-stats">
           <span class="char-stat"><b>INTERFACE</b>${escapeHtml(ch.interface ?? 0)}</span>
-          <span class="char-stat"><b>HP</b>${ch.hp === null || ch.hp === undefined ? '&mdash;' : escapeHtml(ch.hp)}</span>
+          ${hpStatHtml(runner, ch, swap === 'player')}
         </div>`;
       const decks = Array.isArray(ch.decks) ? ch.decks : [];
       if (decks.length === 0) return `${stats}<p class="cloud-note">No cyberdeck on the sheet.</p>`;
@@ -5783,6 +5793,89 @@
       }
       cloud.viewerLastJson = '';
       await viewerFetch();
+      if (cloud.modalView === 'account') renderCloudModal();
+    }
+
+    // ---------- Runner HP: the signed-in player edits their own runner (the GM only sees it) ----------
+    // Saved to the character sheet (current HP); the sheet and other pages update live.
+    function hpStatHtml(runner, ch, editable) {
+      const hasHp = ch.hp !== null && ch.hp !== undefined;
+      const max = Number(ch.maxHp) || 0;
+      const pending = cloud.hpPending && cloud.hpPending.has(String(runner.id));
+      const hp = pending ? cloud.hpPending.get(String(runner.id)) : (hasHp ? Number(ch.hp) : null);
+      const hurt = hp !== null && max > 0 && hp < max;
+      const maxHtml = max ? `<span class="hp-max">/${escapeHtml(max)}</span>` : '';
+      if (!editable || !runner.id) {
+        return `<span class="char-stat ${hurt ? 'char-hp is-hurt' : ''}"><b>HP</b>${hp === null ? '&mdash;' : escapeHtml(hp)}${maxHtml}</span>`;
+      }
+      const id = escapeHtml(runner.id);
+      return `<span class="char-stat char-hp ${hurt ? 'is-hurt' : ''} ${pending ? 'is-pending' : ''}" title="Saved to the character sheet">
+          <b>HP</b>
+          <button type="button" class="hp-step" data-runner-id="${id}" data-d="-1" onclick="runnerHpStep(this)" aria-label="Lower HP by 1">&minus;</button>
+          <input type="number" class="hp-input" inputmode="numeric" min="0"${max ? ` max="${escapeHtml(max)}"` : ''} value="${hp === null ? '' : escapeHtml(hp)}" data-runner-id="${id}"
+                 onchange="runnerHpInput(this)" onkeydown="if (event.key === 'Enter') this.blur()" onfocus="this.select()" aria-label="Current HP" />${maxHtml}
+          <button type="button" class="hp-step" data-runner-id="${id}" data-d="1" onclick="runnerHpStep(this)" aria-label="Raise HP by 1">+</button>
+        </span>`;
+    }
+
+    function findRunnerById(runnerId) {
+      return state.netrunners.find((r) => String(r.id) === String(runnerId)) || null;
+    }
+
+    function runnerHpStep(button) {
+      const runner = findRunnerById(button && button.dataset.runnerId);
+      if (!runner || !runner.character) return;
+      const id = String(runner.id);
+      const base = cloud.hpPending && cloud.hpPending.has(id) ? cloud.hpPending.get(id) : (Number(runner.character.hp) || 0);
+      queueRunnerHp(runner, base + Number(button.dataset.d || 0));
+    }
+
+    function runnerHpInput(input) {
+      const runner = findRunnerById(input && input.dataset.runnerId);
+      if (!runner || !runner.character) return;
+      const value = parseInt(input.value, 10);
+      if (!Number.isFinite(value)) { renderAll(); return; }
+      queueRunnerHp(runner, value, true);
+    }
+
+    // Quick +/- clicks collect into one save; the latest value wins.
+    function queueRunnerHp(runner, value, now = false) {
+      const max = Number(runner.character.maxHp) || 0;
+      const hp = Math.max(0, max ? Math.min(value, max) : value);
+      const id = String(runner.id);
+      if (!cloud.hpPending) cloud.hpPending = new Map();
+      if (!cloud.hpTimers) cloud.hpTimers = new Map();
+      cloud.hpPending.set(id, hp);
+      runner.character.hp = hp; // map banner shows it right away
+      renderAll();
+      if (cloud.modalView === 'account') renderCloudModal();
+      clearTimeout(cloud.hpTimers.get(id));
+      cloud.hpTimers.set(id, setTimeout(() => sendRunnerHp(id), now ? 0 : 450));
+    }
+
+    async function sendRunnerHp(id) {
+      if (!cloud.client || !cloud.hpPending || !cloud.hpPending.has(id)) return;
+      const token = isViewerMode() ? NET_VIEW_TOKEN : null;
+      if (!token) { cloud.hpPending.delete(id); return; }
+      const hp = cloud.hpPending.get(id);
+      const { data, error } = await cloud.client.rpc('net_arch_set_hp', { p_token: token, p_runner_id: id, p_hp: hp });
+      if (cloud.hpPending.get(id) !== hp) return; // changed again while saving: the newer value is on its way
+      cloud.hpPending.delete(id);
+      const runner = findRunnerById(id);
+      if (error) {
+        setStatus(describeCloudError(error).toUpperCase());
+      } else {
+        if (runner && runner.character && data) runner.character.hp = data.hp;
+        broadcastArchChange();
+        setStatus(`${String((runner && runner.name) || 'RUNNER').toUpperCase()} HP ${data ? data.hp : hp}${data && data.maxHp ? `/${data.maxHp}` : ''} (SAVED TO SHEET)`);
+      }
+      if (isViewerMode()) {
+        cloud.viewerLastJson = '';
+        await viewerFetch();
+      } else {
+        await gmRefreshPlayerRunners();
+      }
+      renderAll();
       if (cloud.modalView === 'account') renderCloudModal();
     }
 
