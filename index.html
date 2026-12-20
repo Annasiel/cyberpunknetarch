@@ -508,6 +508,8 @@
     }
 
     .floor-card:hover { background-color: #fffafa; }
+    .floor-card.can-move { cursor: pointer; }
+    .floor-card.can-move:hover { box-shadow: 0 0 0 2px var(--red), 3px 3px 0 rgba(0, 0, 0, 0.15); }
     .floor-card.selected { border-width: 3px; box-shadow: 4px 4px 0 var(--red); }
     .floor-card.drag-over-target { outline: 3px dashed var(--red); outline-offset: 3px; background-color: #fff0f0; }
 
@@ -1233,6 +1235,7 @@
       }
       html.theme-dark .floor-card { background: var(--dm-panel); box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.6); color: var(--dm-ink); }
       html.theme-dark .floor-card:hover { background-color: #1e1416; }
+      html.theme-dark .floor-card.can-move:hover { box-shadow: 0 0 0 2px var(--dm-red-text), 3px 3px 0 rgba(0, 0, 0, 0.6); }
       html.theme-dark .floor-card.drag-over-target { background-color: var(--dm-tint); }
       html.theme-dark .floor-card.fog-hidden {
         background-color: #141417;
@@ -3518,8 +3521,16 @@
         activeDragPayload = null;
       });
 
+      // Players: clicking a floor moves your runner there (and shows that floor)
+      const viewerMine = isViewerMode() ? getMyRunner() : null;
+      const canMoveHere = Boolean(viewerMine && viewerMine.floorId && viewerMine.floorId !== node.id);
+      if (canMoveHere) {
+        card.classList.add('can-move');
+        card.title = `Click to move ${viewerMine.name} here`;
+      }
       card.addEventListener('click', () => {
         state.selectedId = node.id;
+        if (canMoveHere) viewerMoveMyRunner(node.id);
         renderAll();
         openInspectorDrawer();
       });
@@ -3742,25 +3753,6 @@
         }
 
         body.appendChild(quickRow);
-      }
-
-      if (isViewerMode()) {
-        const mine = getMyRunner();
-        if (mine && mine.floorId && mine.floorId !== node.id) {
-          const moveRow = document.createElement('div');
-          moveRow.className = 'card-quick-actions single-action';
-          const moveBtn = document.createElement('button');
-          moveBtn.type = 'button';
-          moveBtn.className = 'btn-primary';
-          moveBtn.textContent = 'Move Here';
-          moveBtn.title = `Move ${mine.name} to this floor`;
-          moveBtn.onclick = (e) => {
-            e.stopPropagation();
-            viewerMoveMyRunner(node.id);
-          };
-          moveRow.appendChild(moveBtn);
-          body.appendChild(moveRow);
-        }
       }
 
       card.appendChild(body);
@@ -6153,7 +6145,7 @@
           }
         }
         html = `
-          <p class="cloud-note">${mine ? 'Switch the character your runner plays as. Your position stays the same.' : 'Pick one of your Netrunners from your character sheets. You start in the Lobby, and you can drag your runner (or tap MOVE HERE) to change floors.'}</p>
+          <p class="cloud-note">${mine ? 'Switch the character your runner plays as. Your position stays the same.' : 'Pick one of your Netrunners from your character sheets. You start in the Lobby; click a floor (or drag your runner) to move.'}</p>
           ${picker}
           <div class="cloud-divider">OR JACK IN WITH JUST A HANDLE</div>
           <div class="cloud-row">
