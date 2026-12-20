@@ -1060,7 +1060,7 @@
     .entity-chip.player-runner-chip { border-style: dashed; }
     .entity-chip.player-runner-chip.active-runner { border-style: solid; }
     .runner-banner.is-player { border-left: 5px solid var(--red); }
-    .runner-banner.is-mine { background: var(--red); border-left-color: var(--ink); }
+    .runner-banner.is-mine { background: var(--ink); border-left-color: var(--red); }
 
     @media (max-width: 640px) {
       .cloud-modal { padding: 8px; align-items: flex-end; }
@@ -5451,12 +5451,11 @@
         html = '<p class="cloud-msg">Couldn\u2019t reach the cloud service. Check your connection and reload.</p>';
       } else if (cloud.modalView === 'jack') {
         title = 'JACK IN';
-        const suggested = cloud.user && cloud.user.email ? cloud.user.email.split('@')[0] : '';
         html = `
           <p class="cloud-note">Choose your runner\u2019s handle. You start in the Lobby, and you can drag your runner (or tap MOVE HERE) to change floors.</p>
           <div class="field-group">
             <label for="cloud-handle">HANDLE</label>
-            <input id="cloud-handle" type="text" maxlength="40" value="${escapeHtml(suggested)}" onkeydown="if(event.key==='Enter'){event.preventDefault();viewerJoinFromForm();}" />
+            <input id="cloud-handle" type="text" maxlength="40" placeholder="Handle..." autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();viewerJoinFromForm();}" />
           </div>
           <div class="cloud-row"><button type="button" class="btn-primary cloud-auth-btn" onclick="viewerJoinFromForm()">Jack In</button></div>`;
       } else if (cloud.modalView === 'account' || !cloud.user) {
