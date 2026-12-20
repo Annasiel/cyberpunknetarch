@@ -886,6 +886,7 @@
 
       .sheet-topbar { position: relative; flex: 0 0 auto; }
       #gm-toolbar { flex: 0 0 auto; }
+      .viewer-runner-panel { flex: 0 0 auto; max-height: 30vh; overflow-y: auto; }
       #gm-toolbar > .section-body { padding: 10px; }
       #gm-toolbar .dark-box-body { padding: 6px 8px; gap: 6px; }
       #gm-toolbar .entity-chip-list { max-height: 64px; overflow-y: auto; }
@@ -1056,6 +1057,34 @@
     .cloud-list-title { font-size: 12px; font-weight: 900; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .cloud-list-meta { font-size: 9px; font-weight: 700; letter-spacing: 0.04em; color: #777777; }
 
+    /* character sheet details (Interface, HP, deck programs) */
+    .char-stats { display: flex; flex-wrap: wrap; gap: 6px; }
+    .char-stat { display: inline-flex; align-items: baseline; gap: 5px; padding: 2px 8px; background: var(--sub); border: 1.5px solid var(--ink); font-size: 13px; font-weight: 900; }
+    .char-stat b { font-size: 8px; letter-spacing: 0.1em; color: var(--red); }
+    .char-deck { display: flex; flex-direction: column; gap: 3px; }
+    .char-deck-name { font-size: 9.5px; font-weight: 900; letter-spacing: 0.05em; color: #555555; text-transform: uppercase; }
+    .char-programs { display: flex; flex-wrap: wrap; gap: 3px; }
+    .char-program { padding: 2px 6px; background: #ffffff; border: 1px solid var(--ink); font-size: 10px; font-weight: 900; text-transform: uppercase; cursor: default; }
+    .char-program.cat-attacker { border-color: var(--red); color: var(--red); }
+    .char-program.cat-defender { background: var(--ink); color: #ffffff; }
+    .char-program.cat-black-ice { background: var(--red); border-color: var(--red); color: #ffffff; }
+    .char-program.cat-booster { background: var(--tint-strong); border-color: var(--tint-strong); color: var(--red); }
+    .char-program.cat-hardware { background: #e4e4e7; border-color: #a1a1aa; color: #3f3f46; }
+    .runner-detail-item { gap: 7px; }
+    .runner-detail-item:not(.is-player) { border-left-color: var(--ink); }
+    .runner-kind { font-size: 9px; font-weight: 900; letter-spacing: 0.08em; color: #777777; }
+    .viewer-runner-panel[hidden] { display: none; }
+    .viewer-runner-panel > .section-body { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 14px; padding: 8px 12px; }
+    .viewer-runner-panel .char-deck { flex: 1 1 16rem; }
+    .cloud-divider { display: flex; align-items: center; gap: 8px; font-size: 9px; font-weight: 900; letter-spacing: 0.08em; color: #777777; }
+    .cloud-divider::before, .cloud-divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+    .cloud-handle-input { flex: 1 1 10rem; min-width: 0; }
+
+    /* runner banners: name on the left, Interface / HP on the right */
+    .runner-banner { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .runner-banner .banner-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .runner-banner .banner-meta { flex-shrink: 0; font-size: 9.5px; opacity: 0.85; }
+
     /* players who jacked in through a share link */
     .entity-chip.player-runner-chip { border-style: dashed; }
     .entity-chip.player-runner-chip.active-runner { border-style: solid; }
@@ -1166,6 +1195,15 @@
         </div>
       </section>
 
+      <!-- VIEWER: the player's own runner and character -->
+      <section id="viewer-runner-panel" class="red-box viewer-runner-panel" hidden>
+        <div class="section-bar">
+          <span id="viewer-runner-title" class="section-bar-title">YOUR RUNNER</span>
+          <span id="viewer-runner-where" class="section-badge">OUT</span>
+        </div>
+        <div id="viewer-runner-body" class="section-body"></div>
+      </section>
+
       <!-- MAIN WORKSPACE -->
       <div id="workspace-grid" class="workspace-grid">
         <section class="red-box map-box">
@@ -1245,6 +1283,14 @@
                   <button type="button" class="ice-mini-btn" onclick="triggerLoadCustomPresetJson()">Load Custom ICE/Demon</button>
                 </div>
                 <div id="ice-roster-list" class="ice-roster-list"></div>
+              </div>
+
+              <div id="runner-detail-section" class="ice-manager-box" style="display: none;">
+                <div class="ice-manager-header">
+                  <span>NETRUNNERS ON THIS FLOOR</span>
+                  <span id="runner-detail-count" class="ice-limit-badge">0</span>
+                </div>
+                <div id="runner-detail-list" class="ice-roster-list"></div>
               </div>
 
               <div id="demon-manager-section" class="ice-manager-box" style="display: none;">
@@ -3402,7 +3448,22 @@
         for (const r of floorRunners) {
           const banner = document.createElement('div');
           banner.className = 'runner-banner' + (r.isPlayer ? ' is-player' : '') + (r.isMine ? ' is-mine' : '');
-          banner.textContent = `${r.isMine ? 'YOU' : 'RUNNER'}: ${String(r.name).toUpperCase()}`;
+          const bannerName = document.createElement('span');
+          bannerName.className = 'banner-name';
+          const metaBits = [];
+          if (r.interface) metaBits.push(`IF ${r.interface}`);
+          if (r.character && r.character.hp !== null && r.character.hp !== undefined) metaBits.push(`HP ${r.character.hp}`);
+          // with stats showing, the black banner already says "runner", so the name gets the room
+          const bannerLabel = r.isMine ? 'YOU: ' : (metaBits.length ? '' : 'RUNNER: ');
+          bannerName.textContent = `${bannerLabel}${String(r.name).toUpperCase()}`;
+          banner.appendChild(bannerName);
+          if (metaBits.length) {
+            const bannerMeta = document.createElement('span');
+            bannerMeta.className = 'banner-meta';
+            bannerMeta.textContent = metaBits.join(' \u00b7 ');
+            banner.appendChild(bannerMeta);
+            banner.title = `Interface ${r.interface || 0}${r.character && r.character.hp !== null && r.character.hp !== undefined ? ` | HP ${r.character.hp}` : ''}`;
+          }
           if (!isPlayerView || r.isMine) {
             attachDragHandlers(banner, { kind: 'runner', id: r.id });
           }
@@ -3786,6 +3847,24 @@
         }
       }
 
+      // Netrunners on this floor (players show their character sheet details)
+      const runnerSection = document.getElementById('runner-detail-section');
+      const runnerList = document.getElementById('runner-detail-list');
+      const runnerCount = document.getElementById('runner-detail-count');
+      const floorRunnersHere = state.netrunners.filter((r) => r.floorId === node.id);
+      if (runnerSection && runnerList) {
+        runnerSection.style.display = floorRunnersHere.length > 0 ? 'flex' : 'none';
+        if (runnerCount) runnerCount.textContent = String(floorRunnersHere.length);
+        runnerList.innerHTML = floorRunnersHere.map((r) => `
+          <div class="ice-roster-item runner-detail-item${r.isPlayer ? ' is-player' : ''}">
+            <div class="ice-item-top">
+              <span class="ice-item-title">${escapeHtml(r.name)}</span>
+              <span class="runner-kind">${r.isPlayer ? 'PLAYER' : 'GM'}</span>
+            </div>
+            ${r.isPlayer ? characterDetailsHtml(r) : '<p class="cloud-note">Runner added by the GM.</p>'}
+          </div>`).join('');
+      }
+
       // Demons & Enemy Netrunners section on this floor
       const demonSection = document.getElementById('demon-manager-section');
       const demonCountBadge = document.getElementById('demon-floor-count');
@@ -4023,7 +4102,23 @@
 
       renderInspector();
       renderCloudControls();
+      renderViewerRunnerPanel();
       scheduleCloudSave();
+    }
+
+    function renderViewerRunnerPanel() {
+      const panel = document.getElementById('viewer-runner-panel');
+      if (!panel) return;
+      const mine = isViewerMode() ? getMyRunner() : null;
+      panel.hidden = !mine;
+      if (!mine) return;
+      const titleEl = document.getElementById('viewer-runner-title');
+      const whereEl = document.getElementById('viewer-runner-where');
+      const bodyEl = document.getElementById('viewer-runner-body');
+      const floor = mine.floorId ? findNodeById(state.root, mine.floorId) : null;
+      if (titleEl) titleEl.textContent = `YOUR RUNNER // ${String(mine.name).toUpperCase()}`;
+      if (whereEl) whereEl.textContent = floor ? `ON ${formatFloorLabel(floor.floorNumber || 1)}` : 'JACKED OUT';
+      if (bodyEl) bodyEl.innerHTML = characterDetailsHtml(mine);
     }
 
     // =========================================================================
@@ -4456,6 +4551,7 @@
       anonKey: 'sb_publishable_-esM-BG26Eaj5R82s_C_XA_nQ-TfMEv',
       archTable: 'net_architectures',
       runnerTable: 'net_arch_runners',
+      sheetTable: 'character_sheets', // the Cyberpunk RED character sheet's table
       pollMs: 8000,
       autosaveMs: 1200
     });
@@ -4508,8 +4604,80 @@
       listError: '',
       confirmDeleteId: null,
       confirmLoadId: null,
-      busy: false
+      busy: false,
+      characters: null, // the signed-in player's character sheets (for Jack In)
+      charactersError: ''
     };
+
+    // Cyberdeck names, matching the character sheet's deck models
+    const NET_DECK_NAMES = {
+      standard: 'Standard Cyberdeck',
+      poor: 'Poor Quality Cyberdeck',
+      excellent: 'Excellent Quality Cyberdeck',
+      kirama_advanced: 'Kirama Advanced Deck',
+      kirama_entry: 'Kirama Entry Deck',
+      kirama_training: 'Kirama Training Deck',
+      microtech_assault: 'Microtech Assault',
+      microtech_scout: 'Microtech Scout',
+      microtech_warrior: 'Microtech Warrior',
+      raven_hummingbird: 'Raven Microcyb Hummingbird',
+      raven_kestrel2: 'Raven Microcyb Kestrel 2',
+      raven_phoenix: 'Raven Microcyb Phoenix',
+      sgi_kerberos: 'SGI Technologies Kerberos',
+      sgi_verdant_knight: 'SGI Technologies Verdant Knight',
+      sgi_warlocks_book: "SGI Technologies Warlock's Book",
+      zetatech_kalya: 'Zetatech Kalya',
+      zetatech_micromate: 'Zetatech MicroMate',
+      zetatech_parraline: 'Zetatech Parraline 6000',
+      ex_disk: 'Ex-Disk Hardware Slot',
+      custom: 'Custom Cyberdeck'
+    };
+
+    function deckDisplayName(deck) {
+      if (!deck) return 'Cyberdeck';
+      if (deck.modelId === 'cyberarm') {
+        const base = NET_DECK_NAMES[deck.baseModelId];
+        return base ? `Cyberarm-Integrated ${base}` : 'Cyberarm-Integrated Cyberdeck';
+      }
+      return NET_DECK_NAMES[deck.modelId] || 'Cyberdeck';
+    }
+
+    function netrunnerRankFromRoles(roles) {
+      if (!Array.isArray(roles)) return 0;
+      return roles.reduce((max, r) => (r && r.role === 'Netrunner' ? Math.max(max, Number(r.rank) || 0) : max), 0);
+    }
+
+    // Interface, HP and installed programs of a runner played from a character sheet
+    function characterDetailsHtml(runner) {
+      const ch = runner && runner.character;
+      if (!ch) {
+        return runner && runner.hasCharacter
+          ? `<p class="cloud-note">Netrunner character linked. Interface ${escapeHtml(runner.interface ?? 0)}.</p>`
+          : '<p class="cloud-note">No character sheet linked.</p>';
+      }
+      const stats = `
+        <div class="char-stats">
+          <span class="char-stat"><b>INTERFACE</b>${escapeHtml(ch.interface ?? 0)}</span>
+          <span class="char-stat"><b>HP</b>${ch.hp === null || ch.hp === undefined ? '&mdash;' : escapeHtml(ch.hp)}</span>
+        </div>`;
+      const decks = Array.isArray(ch.decks) ? ch.decks : [];
+      const decksHtml = decks.length === 0
+        ? '<p class="cloud-note">No cyberdeck on the sheet.</p>'
+        : decks.map((deck) => {
+          const programs = Array.isArray(deck.programs) ? deck.programs : [];
+          const chips = programs.length === 0
+            ? '<span class="cloud-note">Nothing installed.</span>'
+            : programs.map((prog) => {
+              const cat = String(prog.category || '').toLowerCase().replace(/[^a-z]+/g, '-');
+              const bits = [];
+              if (prog.category) bits.push(prog.category);
+              if (prog.category !== 'Hardware') bits.push(`ATK ${Number(prog.atk) || 0}`, `DEF ${Number(prog.def) || 0}`, `REZ ${Number(prog.rez) || 0}`);
+              return `<span class="char-program cat-${escapeHtml(cat)}" title="${escapeHtml(bits.join(' | '))}">${escapeHtml(prog.name || 'Program')}</span>`;
+            }).join('');
+          return `<div class="char-deck"><div class="char-deck-name">${escapeHtml(deckDisplayName(deck))}</div><div class="char-programs">${chips}</div></div>`;
+        }).join('');
+      return stats + decksHtml;
+    }
 
     function isViewerMode() {
       return Boolean(NET_VIEW_TOKEN);
@@ -4874,13 +5042,21 @@
     // ---------------------------------------------------------------------
     // GM: players' runners (stored in net_arch_runners)
     // ---------------------------------------------------------------------
+    function playerRunnerFromRow(p) {
+      return {
+        id: p.id,
+        name: p.name,
+        floorId: p.floorId || null,
+        isPlayer: true,
+        isMine: Boolean(p.isMine),
+        hasCharacter: Boolean(p.hasCharacter),
+        interface: p.interface === null || p.interface === undefined ? null : Number(p.interface),
+        character: p.character || null
+      };
+    }
+
     function mergePlayerRunners(rows) {
-      const players = (rows || []).map((r) => ({
-        id: r.id,
-        name: r.name,
-        floorId: r.floor_id || null,
-        isPlayer: true
-      }));
+      const players = (rows || []).map((p) => ({ ...playerRunnerFromRow(p), isMine: false }));
       state.netrunners = state.netrunners.filter((r) => !r.isPlayer).concat(players);
       if (state.activeNetrunnerId && !state.netrunners.some((r) => r.id === state.activeNetrunnerId)) {
         state.activeNetrunnerId = null;
@@ -4904,11 +5080,7 @@
       const archId = cloud.archId;
       let result;
       try {
-        result = await cloud.client
-          .from(NET_CLOUD.runnerTable)
-          .select('id, name, floor_id, created_at')
-          .eq('arch_id', archId)
-          .order('created_at', { ascending: true });
+        result = await cloud.client.rpc('get_net_arch_players', { p_arch_id: archId });
       } finally {
         cloud.gmRefreshing = false;
         if (cloud.gmRefetch) {
@@ -4919,14 +5091,15 @@
       const { data, error } = result;
       if (error || archId !== cloud.archId) return;
 
+      const rows = Array.isArray(data) ? data : [];
       const local = state.netrunners.filter((r) => r.isPlayer);
-      const before = JSON.stringify(local.map((r) => [r.id, r.name, r.floorId || null]));
-      const after = JSON.stringify((data || []).map((r) => [r.id, r.name, r.floor_id || null]));
+      const before = JSON.stringify(local.map((r) => [r.id, r.name, r.floorId || null, r.interface, r.character]));
+      const after = JSON.stringify(rows.map((r) => [r.id, r.name, r.floorId || null, r.interface ?? null, r.character || null]));
       if (before === after) return;
 
       const knownIds = new Set(local.map((r) => r.id));
-      const newcomer = (data || []).find((r) => !knownIds.has(r.id));
-      mergePlayerRunners(data);
+      const newcomer = rows.find((r) => !knownIds.has(r.id));
+      mergePlayerRunners(rows);
       if (newcomer) setStatus(`PLAYER JACKED IN: ${String(newcomer.name).toUpperCase()}`);
       renderAll();
     }
@@ -5208,13 +5381,7 @@
       try {
         applyArchitecturePayload(data.arch, { keepSelection: true });
         const players = Array.isArray(data.players) ? data.players : [];
-        state.netrunners = state.netrunners.concat(players.map((p) => ({
-          id: p.id,
-          name: p.name,
-          floorId: p.floorId || null,
-          isPlayer: true,
-          isMine: Boolean(p.isMine)
-        })));
+        state.netrunners = state.netrunners.concat(players.map(playerRunnerFromRow));
         const mine = getMyRunner();
         state.activeNetrunnerId = mine ? mine.id : null;
         state.activeDemonId = null;
@@ -5240,7 +5407,36 @@
       viewerMoveMyRunner(mine.floorId ? null : state.root.id);
     }
 
-    async function viewerJoinFromForm() {
+    async function loadMyCharacters() {
+      if (!cloud.client || !cloud.user) return;
+      cloud.characters = null;
+      cloud.charactersError = '';
+      const { data, error } = await cloud.client
+        .from(NET_CLOUD.sheetTable)
+        .select('id, handle, updated_at, identity:sheet_data->identity')
+        .eq('user_id', cloud.user.id)
+        .order('updated_at', { ascending: false });
+      if (error) {
+        cloud.characters = [];
+        cloud.charactersError = describeCloudError(error);
+      } else {
+        cloud.characters = (data || []).map((row) => {
+          const identity = row.identity && typeof row.identity === 'object' ? row.identity : {};
+          return {
+            id: String(row.id),
+            handle: String(identity.handle || row.handle || 'Unnamed Character').trim() || 'Unnamed Character',
+            interface: netrunnerRankFromRoles(identity.roles)
+          };
+        });
+      }
+      if (cloud.modalView === 'jack') renderCloudModal();
+    }
+
+    function viewerJoinWithCharacter(sheetId) {
+      viewerJoin({ sheetId });
+    }
+
+    function viewerJoinFromForm() {
       const input = document.getElementById('cloud-handle');
       const handle = input ? input.value.trim() : '';
       if (!handle) {
@@ -5249,8 +5445,16 @@
         setCloudModalMessage();
         return;
       }
+      viewerJoin({ handle });
+    }
+
+    async function viewerJoin({ sheetId = null, handle = '' }) {
       setCloudAuthBusy(true);
-      const { error } = await cloud.client.rpc('net_arch_join', { p_token: NET_VIEW_TOKEN, p_name: handle });
+      const { data: joined, error } = await cloud.client.rpc('net_arch_join', {
+        p_token: NET_VIEW_TOKEN,
+        p_name: handle,
+        p_sheet_id: sheetId
+      });
       setCloudAuthBusy(false);
       if (error) {
         cloud.message = describeCloudError(error);
@@ -5262,7 +5466,7 @@
       broadcastArchChange();
       cloud.viewerLastJson = '';
       await viewerFetch();
-      setStatus(`JACKED IN: ${handle.toUpperCase()}`);
+      setStatus(`JACKED IN: ${String((joined && joined.name) || handle).toUpperCase()}`);
     }
 
     async function viewerMoveMyRunner(floorId) {
@@ -5297,6 +5501,7 @@
       if (modal) modal.hidden = false;
       renderCloudModal();
       if (view === 'gm' && cloud.user && !cloud.listLoaded) cloudRefreshList();
+      if (view === 'jack' && cloud.user) loadMyCharacters();
       const focusTarget = document.getElementById(view === 'jack' ? 'cloud-handle' : 'cloud-email');
       if (focusTarget) focusTarget.focus();
     }
@@ -5451,17 +5656,47 @@
         html = '<p class="cloud-msg">Couldn\u2019t reach the cloud service. Check your connection and reload.</p>';
       } else if (cloud.modalView === 'jack') {
         title = 'JACK IN';
+        const mine = getMyRunner();
+        let picker;
+        if (cloud.characters === null) {
+          picker = '<p class="cloud-note">Loading your characters...</p>';
+        } else {
+          const netrunners = cloud.characters.filter((c) => c.interface > 0);
+          if (cloud.charactersError) {
+            picker = `<p class="cloud-msg">Couldn\u2019t load your character sheets: ${escapeHtml(cloud.charactersError)}</p>`;
+          } else if (netrunners.length === 0) {
+            picker = '<p class="cloud-note">No Netrunner characters on your account yet. Give a character the Netrunner role in your character sheet, or jack in with just a handle below.</p>';
+          } else {
+            picker = `<div class="cloud-list">${netrunners.map((c) => `
+              <div class="cloud-list-item">
+                <div class="cloud-list-main">
+                  <div class="cloud-list-title">${escapeHtml(c.handle)}</div>
+                  <div class="cloud-list-meta">NETRUNNER \u00b7 INTERFACE ${escapeHtml(c.interface)}</div>
+                </div>
+                <button type="button" class="btn-primary cloud-auth-btn" onclick="viewerJoinWithCharacter('${escapeHtml(c.id)}')">${mine ? 'Play As' : 'Jack In'}</button>
+              </div>`).join('')}</div>`;
+          }
+        }
         html = `
-          <p class="cloud-note">Choose your runner\u2019s handle. You start in the Lobby, and you can drag your runner (or tap MOVE HERE) to change floors.</p>
-          <div class="field-group">
-            <label for="cloud-handle">HANDLE</label>
-            <input id="cloud-handle" type="text" maxlength="40" placeholder="Handle..." autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();viewerJoinFromForm();}" />
-          </div>
-          <div class="cloud-row"><button type="button" class="btn-primary cloud-auth-btn" onclick="viewerJoinFromForm()">Jack In</button></div>`;
+          <p class="cloud-note">${mine ? 'Switch the character your runner plays as. Your position stays the same.' : 'Pick one of your Netrunners from your character sheets. You start in the Lobby, and you can drag your runner (or tap MOVE HERE) to change floors.'}</p>
+          ${picker}
+          <div class="cloud-divider">OR JACK IN WITH JUST A HANDLE</div>
+          <div class="cloud-row">
+            <input id="cloud-handle" class="cloud-handle-input" type="text" maxlength="40" placeholder="Handle..." autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();viewerJoinFromForm();}" />
+            <button type="button" class="cloud-auth-btn" onclick="viewerJoinFromForm()">${mine ? 'Use Handle' : 'Jack In'}</button>
+          </div>`;
       } else if (cloud.modalView === 'account' || !cloud.user) {
         title = cloud.user ? 'ACCOUNT' : 'SIGN IN';
+        const mineForAccount = isViewerMode() ? getMyRunner() : null;
         html = cloud.user
-          ? cloudSignedInRowHtml()
+          ? cloudSignedInRowHtml() + (mineForAccount
+            ? `<div class="dark-box">
+                 <div class="sub-section-bar"><span>YOUR RUNNER</span><span class="sub-section-bar-meta">${escapeHtml(String(mineForAccount.name).toUpperCase())}</span></div>
+                 <div class="dark-box-body">${characterDetailsHtml(mineForAccount)}
+                   <div class="cloud-row"><button type="button" onclick="openCloudModal('jack', '')">Change Character</button></div>
+                 </div>
+               </div>`
+            : '')
           : cloudAccountFormHtml(isViewerMode() ? '' : 'Sign in to save architectures to the cloud and share them with your players.');
       } else {
         title = 'CLOUD // NET ARCHITECTURES';
