@@ -1070,6 +1070,17 @@
     .char-program.cat-black-ice { background: var(--red); border-color: var(--red); color: #ffffff; }
     .char-program.cat-booster { background: var(--tint-strong); border-color: var(--tint-strong); color: var(--red); }
     .char-program.cat-hardware { background: #e4e4e7; border-color: #a1a1aa; color: #3f3f46; }
+    /* program state: derezzed = faded, rezzed = full with a dot, destroyed = struck through */
+    .char-chip { display: inline-flex; align-items: stretch; }
+    .char-program.is-derezzed { opacity: 0.55; }
+    .char-program.is-rezzed:not(.char-prog-x)::before { content: "\25CF"; margin-right: 4px; font-size: 8px; vertical-align: 1px; }
+    .char-program.is-destroyed { opacity: 0.4; text-decoration: line-through; background: #f4f4f5; border-color: #a1a1aa; color: #52525b; }
+    button.char-program { font-family: inherit; line-height: inherit; cursor: pointer; box-shadow: none; transform: none; }
+    button.char-program:hover:not([disabled]) { opacity: 1; filter: brightness(0.94); }
+    button.char-program:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+    button.char-program[disabled] { cursor: wait; }
+    button.char-prog-x { margin-left: -1px; padding: 2px 4px; opacity: 0.55; }
+    button.char-prog-x:hover:not([disabled]) { opacity: 1; }
     .char-deck.is-active { padding: 5px 7px; border: 1.5px solid var(--ink); border-left: 4px solid var(--red); background: #ffffff; }
     .char-deck-tag { display: inline-block; margin-right: 6px; padding: 1px 5px; background: var(--red); color: #ffffff; font-size: 8px; letter-spacing: 0.08em; }
     .char-spares { display: flex; flex-direction: column; gap: 3px; }
@@ -4674,16 +4685,36 @@
       if (decks.length === 0) return `${stats}<p class="cloud-note">No cyberdeck on the sheet.</p>`;
 
       const active = Math.max(0, Math.min(decks.length - 1, Number(ch.activeDeck) || 0));
-      const programChips = (deck) => {
+      const programChip = (prog) => {
+        const cat = String(prog.category || '').toLowerCase().replace(/[^a-z]+/g, '-');
+        const bits = [];
+        if (prog.category) bits.push(prog.category);
+        if (prog.category !== 'Hardware') bits.push(`ATK ${Number(prog.atk) || 0}`, `DEF ${Number(prog.def) || 0}`, `REZ ${Number(prog.rez) || 0}`);
+        return `<span class="char-program cat-${escapeHtml(cat)}" title="${escapeHtml(bits.join(' | '))}">${escapeHtml(prog.name || 'Program')}</span>`;
+      };
+      // The active deck shows each program's state on its chip. The player clicks a chip to rez / derez it
+      // (or restore it if destroyed); the small × destroys it.
+      const programRows = (deck) => {
         const programs = Array.isArray(deck.programs) ? deck.programs : [];
         if (programs.length === 0) return '<span class="cloud-note">Nothing installed.</span>';
-        return programs.map((prog) => {
+        return `<div class="char-programs">${programs.map((prog) => {
+          if (prog.category === 'Hardware' || !prog.id) return programChip(prog);
           const cat = String(prog.category || '').toLowerCase().replace(/[^a-z]+/g, '-');
-          const bits = [];
-          if (prog.category) bits.push(prog.category);
-          if (prog.category !== 'Hardware') bits.push(`ATK ${Number(prog.atk) || 0}`, `DEF ${Number(prog.def) || 0}`, `REZ ${Number(prog.rez) || 0}`);
-          return `<span class="char-program cat-${escapeHtml(cat)}" title="${escapeHtml(bits.join(' | '))}">${escapeHtml(prog.name || 'Program')}</span>`;
-        }).join('');
+          const destroyed = Boolean(prog.destroyed);
+          const rezzed = !destroyed && Boolean(prog.rezzed);
+          const stateCls = destroyed ? 'is-destroyed' : rezzed ? 'is-rezzed' : 'is-derezzed';
+          const stateText = destroyed ? 'DESTROYED' : rezzed ? 'REZZED' : 'DEREZZED';
+          const stats = `${prog.category || 'Program'} | ATK ${Number(prog.atk) || 0} | DEF ${Number(prog.def) || 0} | REZ ${Number(prog.rez) || 0}`;
+          const name = escapeHtml(prog.name || 'Program');
+          const id = escapeHtml(prog.id);
+          if (swap !== 'player') {
+            return `<span class="char-program cat-${escapeHtml(cat)} ${stateCls}" title="${escapeHtml(`${stateText} | ${stats}`)}">${name}</span>`;
+          }
+          const pending = cloud.programPending && cloud.programPending.has(String(prog.id)) ? ' disabled' : '';
+          const act = destroyed ? 'restore' : rezzed ? 'derez' : 'rez';
+          const hint = destroyed ? 'Click to restore' : rezzed ? 'Click to derez' : 'Click to rez';
+          return `<span class="char-chip"><button type="button" class="char-program cat-${escapeHtml(cat)} ${stateCls}" data-prog-id="${id}" data-act="${act}" onclick="viewerProgramButton(this)" title="${escapeHtml(`${stateText} · ${hint} | ${stats}`)}" aria-label="${escapeHtml(`${prog.name || 'Program'}: ${stateText.toLowerCase()}. ${hint}`)}"${pending}>${name}</button>${destroyed ? '' : `<button type="button" class="char-program cat-${escapeHtml(cat)} ${stateCls} char-prog-x" data-prog-id="${id}" data-act="destroy" onclick="viewerProgramButton(this)" title="Destroy ${escapeHtml(prog.name || 'program')}" aria-label="Destroy ${escapeHtml(prog.name || 'program')}"${pending}>×</button>`}</span>`;
+        }).join('')}</div>`;
       };
       const swapCall = (index) => `viewerSetDeck(${index})`;
 
@@ -4691,7 +4722,7 @@
       let html = `
         <div class="char-deck is-active">
           <div class="char-deck-name"><span class="char-deck-tag">ACTIVE DECK</span>${escapeHtml(deckDisplayName(activeDeck))}</div>
-          <div class="char-programs">${programChips(activeDeck)}</div>
+          ${programRows(activeDeck)}
         </div>`;
 
       const spares = decks.map((deck, index) => ({ deck, index })).filter((d) => d.index !== active);
@@ -5080,7 +5111,8 @@
         isMine: Boolean(p.isMine),
         hasCharacter: Boolean(p.hasCharacter),
         interface: p.interface === null || p.interface === undefined ? null : Number(p.interface),
-        character: p.character || null
+        character: p.character || null,
+        sheetId: p.sheetId || null
       };
     }
 
@@ -5413,6 +5445,7 @@
         state.netrunners = state.netrunners.concat(players.map(playerRunnerFromRow));
         const mine = getMyRunner();
         state.activeNetrunnerId = mine ? mine.id : null;
+        followMySheet(mine && mine.character ? mine.sheetId : null);
         state.activeDemonId = null;
         state.activeEnemyRunnerId = null;
       } finally {
@@ -5516,6 +5549,71 @@
       cloud.viewerLastJson = '';
       await viewerFetch();
       if (cloud.modalView === 'account') renderCloudModal();
+    }
+
+    // Rez / derez / destroy / restore a program on your own deck: saved to your character sheet.
+    function viewerProgramButton(button) {
+      if (!button) return;
+      viewerSetProgram(button.dataset.progId, button.dataset.act);
+    }
+
+    async function viewerSetProgram(programId, action) {
+      const mine = getMyRunner();
+      if (!programId || !mine || !mine.character || !cloud.client) return;
+      if (!cloud.programPending) cloud.programPending = new Set();
+      if (cloud.programPending.has(programId)) return;
+      let name = 'Program';
+      (mine.character.decks || []).forEach((deck) => (deck.programs || []).forEach((prog) => {
+        if (String(prog.id) !== programId) return;
+        name = prog.name || name;
+        // show it right away
+        if (action === 'rez') prog.rezzed = true;
+        else if (action === 'derez') prog.rezzed = false;
+        else if (action === 'destroy') { prog.destroyed = true; prog.rezzed = false; }
+        else if (action === 'restore') prog.destroyed = false;
+      }));
+      cloud.programPending.add(programId);
+      renderAll();
+      if (cloud.modalView === 'account') renderCloudModal();
+      const { error } = await cloud.client.rpc('net_arch_set_program', { p_token: NET_VIEW_TOKEN, p_program_id: programId, p_action: action });
+      cloud.programPending.delete(programId);
+      if (error) {
+        setStatus(describeCloudError(error).toUpperCase());
+      } else {
+        broadcastArchChange();
+        const done = { rez: 'REZZED', derez: 'DEREZZED', destroy: 'DESTROYED', restore: 'RESTORED' }[action] || 'UPDATED';
+        setStatus(`${String(name).toUpperCase()} ${done} (SAVED TO YOUR SHEET)`);
+      }
+      cloud.viewerLastJson = '';
+      await viewerFetch();
+      if (cloud.modalView === 'account') renderCloudModal();
+    }
+
+    // Follow live edits to your own character sheet (rezzing on the sheet, HP, deck changes...)
+    // so this page and the GM's update without waiting for the next poll.
+    function followMySheet(sheetId) {
+      if (!cloud.client || typeof cloud.client.channel !== 'function') return;
+      if ((cloud.sheetChannelId || null) === (sheetId || null)) return;
+      if (cloud.sheetChannel) {
+        try { cloud.client.removeChannel(cloud.sheetChannel); } catch (_) { /* already closed */ }
+        cloud.sheetChannel = null;
+      }
+      cloud.sheetChannelId = sheetId || null;
+      if (!sheetId) return;
+      try {
+        cloud.sheetChannel = cloud.client
+          .channel(`net-sheet-${sheetId}-${Date.now()}`)
+          .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'character_sheets', filter: `id=eq.${sheetId}` }, () => {
+            clearTimeout(cloud.sheetChangeTimer);
+            cloud.sheetChangeTimer = setTimeout(() => {
+              viewerFetch();
+              broadcastArchChange(); // the GM's page re-reads too
+            }, 300);
+          })
+          .subscribe();
+      } catch (_) {
+        cloud.sheetChannel = null; // polling still catches up
+      }
     }
 
     async function viewerMoveMyRunner(floorId) {
